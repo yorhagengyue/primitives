@@ -133,6 +133,35 @@ export const Nested = () => {
   );
 };
 
+export const FirstInteraction = () => {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <DismissableLayer>
+      <button
+        type="button"
+        onPointerDown={(event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+        onClick={() => setOpen(true)}
+      >
+        Open layer
+      </button>
+      {open && (
+        <DismissableLayer onDismiss={() => setOpen(false)}>
+          <FocusScope onUnmountAutoFocus={(event) => event.preventDefault()}>
+            <input aria-label="Inside" />
+          </FocusScope>
+        </DismissableLayer>
+      )}
+      <button type="button">Outside</button>
+    </DismissableLayer>
+  );
+};
+
 export const WithFocusScope = () => {
   const [open, setOpen] = React.useState(false);
   const openButtonRef = React.useRef(null);

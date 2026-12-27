@@ -102,6 +102,60 @@ describe('DismissableLayer', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('ignores the opening pointer down but handles the next one before any timer runs', () => {
+    const onDismiss = vi.fn();
+
+    function App() {
+      const [show, setShow] = React.useState(false);
+      return (
+        <>
+          <button type="button" onPointerDown={() => ReactDOM.flushSync(() => setShow(true))}>
+            open
+          </button>
+          {show && <DismissableLayer.Root onDismiss={onDismiss}>content</DismissableLayer.Root>}
+          <button type="button">outside</button>
+        </>
+      );
+    }
+
+    render(<App />);
+    fireEvent.pointerDown(screen.getByText('open'), { pointerType: 'mouse' });
+    expect(screen.getByText('content')).toBeInTheDocument();
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(screen.getByText('outside'), { pointerType: 'mouse' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers an outside pen press until click even while mounting', async () => {
+    const onDismiss = vi.fn();
+    renderDismissableLayer({ onDismiss });
+    const outside = screen.getByText('outside');
+
+    fireEvent.pointerDown(outside, { button: 0, pointerType: 'pen' });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(outside);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the order of document listeners when the first press comes later', async () => {
+    const calls: string[] = [];
+    renderDismissableLayer({ onDismiss: () => calls.push('dismiss') });
+    await waitForDocumentPointerDownListener();
+
+    const onPointerDown = () => calls.push('document');
+    document.addEventListener('pointerdown', onPointerDown);
+    try {
+      fireEvent.pointerDown(screen.getByText('outside'), { pointerType: 'mouse' });
+    } finally {
+      document.removeEventListener('pointerdown', onPointerDown);
+    }
+    expect(calls).toEqual(['dismiss', 'document']);
+  });
+
   it('does not dismiss on pointer down inside', async () => {
     const onDismiss = vi.fn();
 
@@ -1182,6 +1236,50 @@ describe('given a layer nested in a layer that disables outside pointer events',
     );
 
     expect(screen.getByText('parent')).toHaveFocus();
+    expect(onChildDismiss).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the nested layer when tabbing back to the parent before the next timer', () => {
+    const onChildDismiss = vi.fn();
+
+    render(
+      <DismissableLayer.Root disableOutsidePointerEvents>
+        <button type="button">parent</button>
+        {ReactDOM.createPortal(
+          <DismissableLayer.Root onDismiss={onChildDismiss}>
+            <button type="button">child</button>
+          </DismissableLayer.Root>,
+          document.body,
+        )}
+      </DismissableLayer.Root>,
+    );
+
+    const child = screen.getByText('child');
+    act(() => child.focus());
+    fireEvent.keyDown(child, { key: 'Tab' });
+    // JSDOM doesn't move focus on Tab.
+    act(() => screen.getByText('parent').focus());
+
+    expect(onChildDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('still ignores parent mount auto-focus when Tab belongs to an IME', () => {
+    const onChildDismiss = vi.fn();
+
+    render(
+      <DismissableLayer.Root disableOutsidePointerEvents>
+        <button type="button">parent</button>
+        <DismissableLayer.Root onDismiss={onChildDismiss}>
+          <input aria-label="child" />
+        </DismissableLayer.Root>
+      </DismissableLayer.Root>,
+    );
+
+    const child = screen.getByLabelText('child');
+    act(() => child.focus());
+    fireEvent.keyDown(child, { key: 'Tab', isComposing: true });
+    act(() => screen.getByText('parent').focus());
+
     expect(onChildDismiss).not.toHaveBeenCalled();
   });
 

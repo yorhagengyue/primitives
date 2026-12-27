@@ -392,6 +392,19 @@ const DismissableLayer = /* @__PURE__ */ React.forwardRef<
               : undefined,
             ...props.style,
           }}
+          onKeyDownCapture={composeEventHandlers(props.onKeyDownCapture, (event) => {
+            // Tab can move focus into an ancestor before the mount timer runs.
+            // That focus change isn't the ancestor's auto-focus.
+            if (
+              event.key === 'Tab' &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.nativeEvent.isComposing &&
+              event.keyCode !== 229
+            ) {
+              isMountingRef.current = false;
+            }
+          })}
           onFocusCapture={composeEventHandlers(props.onFocusCapture, focusOutside.onFocusCapture)}
           onBlurCapture={composeEventHandlers(props.onBlurCapture, focusOutside.onBlurCapture)}
           onPointerDownCapture={composeEventHandlers(
@@ -722,30 +735,25 @@ function usePointerDownOutside(
       ownerDocument.addEventListener(eventName, handleInteractionBubble);
     }
 
-    /**
-     * if this hook executes in a component that mounts via a `pointerdown` event, the event
-     * would bubble up to the document and trigger a `pointerDownOutside` event. We avoid
-     * this by delaying the event listener registration on the document.
-     * This is not React specific, but rather how the DOM works, ie:
-     * ```
-     * button.addEventListener('pointerdown', () => {
-     *   console.log('I will log');
-     *   document.addEventListener('pointerdown', () => {
-     *     console.log('I will also log');
-     *   })
-     * });
-     */
-    const timerId = window.setTimeout(() => {
+    // Skip the pointer down that opened the layer, which may still be bubbling.
+    // If another press arrives before the timer runs, listen from its capture phase.
+    const root = ownerDocument.defaultView ?? ownerDocument;
+    const startListening = () => {
+      window.clearTimeout(timerId);
       timers.delete(timerId);
+      root.removeEventListener('pointerdown', startListening, true);
       ownerDocument.addEventListener('pointerdown', handlePointerDown);
-    }, 0);
+    };
+    const timerId = window.setTimeout(startListening, 0);
     timers.add(timerId);
+    root.addEventListener('pointerdown', startListening, true);
     return () => {
       isListening = false;
       resetOutsideInteraction();
       for (const timerId of timers) {
         window.clearTimeout(timerId);
       }
+      root.removeEventListener('pointerdown', startListening, true);
       ownerDocument.removeEventListener('pointerdown', handlePointerDown);
       ownerDocument.removeEventListener('pointercancel', handlePointerCancel, true);
       ownerDocument.removeEventListener('click', handleClickRef.current);
